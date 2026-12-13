@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Блок-Угадай — 2D викторина в стиле Minecraft</title>
+<meta name="description" content="Пиксельная 2D-игра в стиле Minecraft: угадывай блоки по подсказкам, чем реже блок — тем больше очков.">
+<meta name="theme-color" content="#0a0e16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%8F%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=8">
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+
+<main class="app">
+  <header class="hud">
+    <div class="brand">
+      <canvas id="brandIcon" width="16" height="16" aria-hidden="true"></canvas>
+      <div class="brand-text">
+        <h1>БЛОК-УГАДАЙ</h1>
+        <p>2D викторина в стиле Minecraft</p>
+      </div>
+    </div>
+
+    <div class="hud-stats">
+      <div class="stat">
+        <span class="stat-label">Очки</span>
+        <span class="stat-value" id="score">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Рекорд</span>
+        <span class="stat-value" id="best">0</span>
+      </div>
+      <div class="stat stat-hearts">
+        <span class="stat-label">Жизни</span>
+        <span class="hearts" id="hearts" aria-label="Жизни"></span>
+      </div>
+      <button class="icon-btn" id="helpBtn" title="Как играть" aria-label="Как играть">?</button>
+      <button class="icon-btn" id="soundBtn" title="Звук" aria-label="Звук">🔊</button>
+    </div>
+  </header>
+
+  <section class="board" id="board" aria-live="polite">
+    <div class="stage">
+      <div class="block-frame" id="blockFrame">
+        <canvas id="preview" width="16" height="16" aria-label="Загаданный блок"></canvas>
+        <div class="mystery-mark" id="mysteryMark" aria-hidden="true">?</div>
+        <div class="badge badge-rarity" id="rarityBadge">???</div>
+        <div class="badge badge-streak" id="streakBadge">🔥 ×1.0</div>
+      </div>
+      <div class="value-row">
+        <span>Цена вопроса</span>
+        <strong id="roundValue">100</strong>
+      </div>
+    </div>
+
+    <div class="answer-area">
+      <div class="hints-head">
+        <h2>Подсказки</h2>
+        <span class="hint-counter" id="hintCounter">1 / 3</span>
+      </div>
+      <ul class="hints" id="hints"></ul>
+
+      <div id="playArea">
+        <form class="answer-form" id="answerForm" autocomplete="off">
+          <input id="answerInput" type="text" placeholder="Название блока…" maxlength="48"
+                 spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Название блока">
+          <button class="btn btn-primary" type="submit">Ответить</button>
+        </form>
+        <div class="message" id="message"></div>
+        <div class="controls">
+          <button class="btn btn-ghost" id="hintBtn" type="button">
+            💡 Ещё подсказка <span class="cost" id="hintCost">−35%</span>
+          </button>
+          <button class="btn btn-danger" id="skipBtn" type="button">
+            Пропустить <span class="cost">−❤</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="revealArea" class="reveal hidden">
+        <div class="reveal-title" id="revealTitle">Верно!</div>
+        <div class="reveal-name">
+          <span id="revealName">Блок</span>
+          <span class="rarity-chip" id="revealRarity">Редкий</span>
+        </div>
+        <div class="breakdown" id="breakdown"></div>
+        <button class="btn btn-primary btn-next" id="nextBtn" type="button">Следующий блок →</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="collection-panel">
+    <div class="collection-title">
+      Коллекция <span id="collectionCount">0</span>
+    </div>
+    <div class="collection" id="collection">
+      <span class="coll-empty">Угаданные блоки будут появляться здесь…</span>
+    </div>
+  </footer>
+</main>
+
+<!-- Стартовое окно -->
+<div class="modal" id="introModal" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+  <div class="modal-panel">
+    <h2 id="introTitle">Угадай блок по подсказкам</h2>
+    <p class="modal-sub">Пиксельная викторина в стиле Minecraft</p>
+    <ul class="rules">
+      <li><b>💡 Подсказки</b> — читай их и вводи название блока по-русски или по-английски.</li>
+      <li><b>💎 Редкость</b> — чем реже блок, тем больше очков: от <span class="num">100</span> за обычный до <span class="num">800</span> за легендарный.</li>
+      <li><b>📉 Цена</b> — каждая дополнительная подсказка снижает награду на <span class="num">35%</span>.</li>
+      <li><b>❤️ Жизни</b> — их три. Ошибка или пропуск стоит одно сердце.</li>
+      <li><b>🔥 Серия</b> — верные ответы подряд повышают множитель очков.</li>
+    </ul>
+    <button class="btn btn-primary btn-wide" id="startBtn" type="button">Играть</button>
+  </div>
+</div>
+
+<!-- Итоги -->
+<div class="modal hidden" id="gameOverModal" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+  <div class="modal-panel">
+    <h2 id="overTitle">Игра окончена</h2>
+    <p class="modal-sub" id="overRank">Шахтёр-новичок</p>
+    <div class="summary">
+      <div class="summary-row"><span>Очки</span><b id="finalScore">0</b></div>
+      <div class="summary-row"><span>Угадано блоков</span><b id="finalSolved">0</b></div>
+      <div class="summary-row"><span>Лучшая серия</span><b id="finalStreak">0</b></div>
+      <div class="summary-row"><span>Рекорд</span><b id="finalBest">0</b></div>
+    </div>
+    <button class="btn btn-primary btn-wide" id="restartBtn" type="button">Играть снова</button>
+  </div>
+</div>
+
+<script src="blocks.js?v=8"></script>
+<script src="game.js?v=8"></script>
+</body>
+</html>
