@@ -6,11 +6,12 @@
 <title>Блок-Угадай — 2D викторина в стиле Minecraft</title>
 <meta name="description" content="Пиксельная 2D-игра в стиле Minecraft: угадывай блоки по подсказкам, чем реже блок — тем больше очков.">
 <meta name="theme-color" content="#0a0e16">
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%8F%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -160,13 +161,13 @@
 <div class="modal hidden" id="leaderboardModal" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
   <div class="modal-panel">
     <h2 id="lbTitle">🏆 Таблица лидеров</h2>
-    <p class="modal-sub">Лучший результат каждого имени на этом устройстве</p>
+    <p class="modal-sub" id="lbSubtitle">Локальный рейтинг на этом устройстве</p>
     <div class="leaderboard-wrap" id="leaderboardBody"></div>
     <button class="btn btn-primary btn-wide" id="closeLeaderboardBtn" type="button">Назад</button>
   </div>
 </div>
 
 <script src="blocks.js?v=8"></script>
-<script src="game.js?v=11"></script>
+<script src="game.js?v=12"></script>
 </body>
 </html>

@@ -15,3 +15,10 @@ npm-debug.log*
 # Логи и временные файлы
 *.log
 *.tmp
+
+# Секреты сервера (Supabase, токен бота) — не коммитить
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc

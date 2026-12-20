@@ -848,6 +848,11 @@
     playerName: '',
     scoreSaved: false,
     lastSavedKey: null,
+    lastSavedId: null,
+    cloudMode: false,
+    cloudLoading: false,
+    cloudError: '',
+    savingScore: false,
     leaderboardReturnFocus: null
   };
 
@@ -855,6 +860,7 @@
   const HINT_PENALTY = 0.35;
   const SCORES_KEY = 'blockguess.scores.v1';
   const PLAYER_KEY = 'blockguess.playerName';
+  const GUEST_ID_KEY = 'blockguess.guestId';
   const MAX_STORED_SCORES = 20;
   const MAX_SHOWN_SCORES = 10;
   const el = {};
@@ -912,6 +918,7 @@
     el.restartBtn = $('#restartBtn');
     el.overLeaderboardBtn = $('#overLeaderboardBtn');
     el.leaderboardModal = $('#leaderboardModal');
+    el.lbSubtitle = $('#lbSubtitle');
     el.leaderboardBody = $('#leaderboardBody');
     el.closeLeaderboardBtn = $('#closeLeaderboardBtn');
   }
@@ -1853,14 +1860,180 @@
       'Топ рейтинга: <b>' + fmt(top.score) + '</b> · ' + escapeHtml(top.name);
   }
 
+  /* =======================================================================
+     ОБЩИЙ РЕЙТИНГ (API СЕРВЕРА) И ЗАПАСНОЙ ЛОКАЛЬНЫЙ РЕЖИМ
+     ======================================================================= */
+
+  function getTelegramWebApp() {
+    return (window.Telegram && window.Telegram.WebApp) || null;
+  }
+
+  function getTelegramInitData() {
+    const tg = getTelegramWebApp();
+    return tg && typeof tg.initData === 'string' ? tg.initData : '';
+  }
+
+  function getGuestId() {
+    let id = parseInt(loadLS(GUEST_ID_KEY, '0'), 10);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      id = 900000000000 + Math.floor(Math.random() * 90000000000);
+      saveLS(GUEST_ID_KEY, String(id));
+    }
+    return id;
+  }
+
+  function getPlayerTelegramId() {
+    const tg = getTelegramWebApp();
+    const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+    const id = user ? Number(user.id) : 0;
+    if (Number.isSafeInteger(id) && id > 0) return id;
+    return getGuestId();
+  }
+
+  function initTelegramWebApp() {
+    const tg = getTelegramWebApp();
+    if (!tg) return;
+    try {
+      if (typeof tg.ready === 'function') tg.ready();
+    } catch (e) {
+      /* игра работает и без SDK */
+    }
+  }
+
+  function apiAvailable() {
+    return location.protocol === 'http:' || location.protocol === 'https:';
+  }
+
+  function apiRequest(path, options) {
+    if (typeof fetch !== 'function') {
+      return Promise.reject(
+        new Error('Браузер не поддерживает запросы к серверу рейтинга.')
+      );
+    }
+    const opts = options || {};
+    const headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
+    const init = Object.assign({}, opts, { headers: headers });
+    let timer = null;
+    if (typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      init.signal = controller.signal;
+      timer = setTimeout(function () {
+        controller.abort();
+      }, 12000);
+    }
+    return fetch(path, init)
+      .then(function (response) {
+        return response.text().then(function (text) {
+          let data = {};
+          try {
+            data = text ? JSON.parse(text) : {};
+          } catch (e) {
+            data = {};
+          }
+          if (!response.ok || !data || data.ok !== true) {
+            const error = new Error(
+              (data && data.error) || 'Сервис рейтинга недоступен. Попробуй позже.'
+            );
+            error.status = response.status;
+            throw error;
+          }
+          return data;
+        });
+      })
+      .catch(function (error) {
+        if (error && error.name === 'AbortError') {
+          throw new Error('Сервер рейтинга не ответил. Попробуй ещё раз.');
+        }
+        if (error && error.status) throw error;
+        throw new Error('Нет связи с сервером рейтинга. Попробуй ещё раз.');
+      })
+      .then(
+        function (data) {
+          if (timer) clearTimeout(timer);
+          return data;
+        },
+        function (error) {
+          if (timer) clearTimeout(timer);
+          throw error;
+        }
+      );
+  }
+
+  function mapCloudScores(rows) {
+    return rows.map(function (row) {
+      const id = Number(row && row.id);
+      const hasId = Number.isFinite(id);
+      return {
+        id: hasId ? id : null,
+        key: hasId ? 'cloud:' + id : '',
+        name: cleanName(row && row.name) || 'Игрок',
+        score: Math.max(0, Math.floor(Number(row && row.score) || 0)),
+        solved: Math.max(0, Math.floor(Number(row && row.solved) || 0)),
+        streak: Math.max(0, Math.floor(Number(row && row.best_streak) || 0)),
+        date: Date.parse((row && row.updated_at) || '') || 0
+      };
+    });
+  }
+
+  function fetchCloudLeaderboard() {
+    return apiRequest('/api/leaderboard').then(function (data) {
+      return mapCloudScores(Array.isArray(data.leaderboard) ? data.leaderboard : []);
+    });
+  }
+
+  function refreshCloudLeaderboard(options) {
+    if (!apiAvailable()) return Promise.resolve(false);
+    const reportError = !options || options.reportError !== false;
+    return fetchCloudLeaderboard()
+      .then(function (list) {
+        state.cloudMode = true;
+        state.cloudLoading = false;
+        state.cloudError = '';
+        state.scores = list;
+        renderStartMeta();
+        if (!el.leaderboardModal.classList.contains('hidden')) renderLeaderboard();
+        return true;
+      })
+      .catch(function () {
+        state.cloudLoading = false;
+        if (state.cloudMode) {
+          if (reportError) {
+            state.cloudError =
+              'Не удалось обновить рейтинг. Показаны последние загруженные данные.';
+            if (!el.leaderboardModal.classList.contains('hidden')) renderLeaderboard();
+          }
+        } else {
+          if (!el.leaderboardModal.classList.contains('hidden')) renderLeaderboard();
+          renderStartMeta();
+        }
+        return false;
+      });
+  }
+
   function renderLeaderboard() {
     if (!el.leaderboardBody) return;
+    if (el.lbSubtitle) {
+      el.lbSubtitle.textContent = state.cloudMode
+        ? 'Общий рейтинг игроков Telegram Mini App'
+        : 'Локальный рейтинг на этом устройстве';
+    }
+
+    if (state.cloudLoading && !state.cloudMode) {
+      el.leaderboardBody.innerHTML =
+        '<div class="lb-empty"><span class="lb-empty-icon">⏳</span>' +
+        '<p>Загружаем общий рейтинг…</p></div>';
+      return;
+    }
+
     const list = state.scores.slice(0, MAX_SHOWN_SCORES);
+    const errorHtml = state.cloudError
+      ? '<p class="lb-error" role="status">' + escapeHtml(state.cloudError) + '</p>'
+      : '';
 
     if (!list.length) {
       el.leaderboardBody.innerHTML =
         '<div class="lb-empty"><span class="lb-empty-icon">🏆</span>' +
-        '<p>Пока пусто. Сыграй первым и попади в таблицу!</p></div>';
+        '<p>Пока пусто. Сыграй первым и попади в таблицу!</p></div>' + errorHtml;
       return;
     }
 
@@ -1869,9 +2042,10 @@
         const place = index + 1;
         const classes = ['lb-row'];
         if (place <= 3) classes.push('top-' + place);
-        if (state.lastSavedKey && entry.key === state.lastSavedKey) {
-          classes.push('is-new');
-        }
+        const highlighted = state.cloudMode
+          ? entry.id !== null && state.lastSavedId !== null && entry.id === state.lastSavedId
+          : !!state.lastSavedKey && entry.key === state.lastSavedKey;
+        if (highlighted) classes.push('is-new');
         return (
           '<tr class="' + classes.join(' ') + '">' +
           '<td class="lb-place"><span class="num">' + place + '</span></td>' +
@@ -1897,12 +2071,28 @@
       rows +
       '</tbody>' +
       '</table>' +
-      '<p class="lb-note">Лучший результат каждого имени. Таблица хранится на этом устройстве.</p>';
+      '<p class="lb-note">' +
+      (state.cloudMode
+        ? 'Лучший результат каждого игрока. Общий рейтинг Telegram Mini App.'
+        : 'Лучший результат каждого имени. Таблица хранится на этом устройстве.') +
+      '</p>' +
+      errorHtml;
   }
 
   function openLeaderboard(opener) {
-    renderLeaderboard();
     state.leaderboardReturnFocus = opener || document.activeElement;
+    state.cloudError = '';
+    if (state.cloudMode) {
+      renderLeaderboard();
+      refreshCloudLeaderboard({ reportError: true });
+    } else if (apiAvailable()) {
+      state.cloudLoading = true;
+      renderLeaderboard();
+      refreshCloudLeaderboard({ reportError: false });
+    } else {
+      state.cloudLoading = false;
+      renderLeaderboard();
+    }
     el.leaderboardModal.classList.remove('hidden');
     setTimeout(function () {
       if (!el.leaderboardModal.classList.contains('hidden')) {
@@ -1922,17 +2112,12 @@
     }
   }
 
-  function onSaveScore(event) {
-    event.preventDefault();
-    if (state.scoreSaved || state.score <= 0) return;
-
-    const name = cleanName(el.playerName.value) || 'Игрок';
+  function saveScoreLocal(name) {
     const result = saveScore(name, state.score, state.solved, state.bestStreak);
 
     state.scoreSaved = true;
-    state.playerName = name;
     state.lastSavedKey = result.key;
-    saveLS(PLAYER_KEY, name);
+    state.lastSavedId = null;
 
     el.playerName.value = name;
     el.playerName.disabled = true;
@@ -1972,9 +2157,122 @@
     el.restartBtn.focus();
   }
 
+  function saveScoreCloud(name) {
+    state.savingScore = true;
+    el.playerName.disabled = true;
+    el.saveScoreBtn.disabled = true;
+    el.saveScoreBtn.textContent = 'Сохраняем…';
+    el.restartBtn.disabled = true;
+    el.overLeaderboardBtn.disabled = true;
+    el.saveScoreMsg.textContent = '';
+    el.saveScoreMsg.className = 'save-score-msg';
+
+    const payload = {
+      initData: getTelegramInitData(),
+      telegram_id: getPlayerTelegramId(),
+      name: name,
+      score: state.score,
+      solved: state.solved,
+      best_streak: state.bestStreak
+    };
+
+    apiRequest('/api/score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(payload)
+    })
+      .then(function (data) {
+        const entry = data.entry || {};
+        const improved = !!data.improved;
+        const savedId = Number(entry.id);
+
+        state.savingScore = false;
+        state.scoreSaved = true;
+        state.cloudMode = true;
+        state.cloudLoading = false;
+        state.cloudError = '';
+        state.lastSavedKey = null;
+        state.lastSavedId = Number.isFinite(savedId) ? savedId : null;
+
+        let rank = 0;
+        const hasList = Array.isArray(data.leaderboard);
+        if (hasList) {
+          state.scores = mapCloudScores(data.leaderboard);
+          if (state.lastSavedId !== null) {
+            const idx = state.scores.findIndex(function (e) {
+              return e.id === state.lastSavedId;
+            });
+            if (idx >= 0) rank = idx + 1;
+          }
+        }
+
+        let message;
+        let cls = 'info';
+        if (!improved) {
+          message =
+            'В таблице остался твой лучший результат: ' +
+            fmt(Number(entry.score) || 0) +
+            ' очков' +
+            (rank ? ' (место ' + rank + ').' : '.');
+        } else if (rank) {
+          message = 'Сохранено! Место в таблице: ' + rank + '.';
+          cls = 'good';
+        } else {
+          message = hasList
+            ? 'Сохранено! В топ-10 пока не попал.'
+            : 'Сохранено! Результат записан в общий рейтинг.';
+          cls = 'good';
+        }
+
+        el.playerName.value = name;
+        el.playerName.disabled = true;
+        el.saveScoreBtn.disabled = true;
+        el.saveScoreBtn.textContent = improved ? 'Сохранено' : 'Готово';
+        el.restartBtn.disabled = false;
+        el.overLeaderboardBtn.disabled = false;
+        el.saveScoreMsg.textContent = message;
+        el.saveScoreMsg.className = 'save-score-msg ' + cls;
+
+        renderStartMeta();
+        renderLeaderboard();
+        sfx(improved ? 'correct' : 'click');
+        el.restartBtn.focus();
+
+        if (!hasList) refreshCloudLeaderboard({ reportError: false });
+      })
+      .catch(function (error) {
+        state.savingScore = false;
+        el.playerName.disabled = false;
+        el.saveScoreBtn.disabled = false;
+        el.saveScoreBtn.textContent = 'Сохранить';
+        el.restartBtn.disabled = false;
+        el.overLeaderboardBtn.disabled = false;
+        el.saveScoreMsg.textContent =
+          (error && error.message) || 'Не удалось сохранить результат. Попробуй ещё раз.';
+        el.saveScoreMsg.className = 'save-score-msg bad';
+      });
+  }
+
+  function onSaveScore(event) {
+    event.preventDefault();
+    if (state.scoreSaved || state.savingScore || state.score <= 0) return;
+
+    const name = cleanName(el.playerName.value) || 'Игрок';
+    state.playerName = name;
+    saveLS(PLAYER_KEY, name);
+    el.playerName.value = name;
+
+    if (state.cloudMode) {
+      saveScoreCloud(name);
+    } else {
+      saveScoreLocal(name);
+    }
+  }
+
   function showGameOver() {
     state.phase = 'over';
     state.scoreSaved = false;
+    state.savingScore = false;
     el.finalScore.textContent = fmt(state.score);
     el.finalSolved.textContent = fmt(state.solved);
     el.finalStreak.textContent = fmt(state.bestStreak);
@@ -1987,6 +2285,8 @@
     el.playerName.disabled = false;
     el.saveScoreBtn.disabled = false;
     el.saveScoreBtn.textContent = 'Сохранить';
+    el.restartBtn.disabled = false;
+    el.overLeaderboardBtn.disabled = false;
     el.saveScoreMsg.textContent = '';
     el.saveScoreMsg.className = 'save-score-msg';
 
@@ -2017,7 +2317,12 @@
     state.round = null;
     state.phase = 'playing';
     state.scoreSaved = false;
+    state.savingScore = false;
     state.lastSavedKey = null;
+    state.lastSavedId = null;
+    state.cloudError = '';
+    el.restartBtn.disabled = false;
+    el.overLeaderboardBtn.disabled = false;
     lastBlockId = null;
     setScoreInstant(0);
     renderHud();
@@ -2147,8 +2452,10 @@
       if (locked && state.phase === 'playing') addHint();
     });
 
+    initTelegramWebApp();
     openIntro();
     prepareRound();
+    refreshCloudLeaderboard({ reportError: false });
   }
 
   if (document.readyState === 'loading') {

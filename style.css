@@ -868,6 +868,7 @@ body {
 .lb-empty p { margin: 0; font-size: 14px; line-height: 1.4; }
 
 .lb-note { margin: 12px 2px 0; font-size: 12px; line-height: 1.4; color: #858174; }
+.lb-error { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.4; color: #ff9b8a; }
 
 /* ------------------------- GAME OVER: SAVE --------------------------- */
 
@@ -914,6 +915,7 @@ body {
 .save-score-msg { min-height: 18px; margin: 8px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
 .save-score-msg.good { color: var(--good); }
 .save-score-msg.info { color: var(--gold); }
+.save-score-msg.bad { color: var(--bad); }
 
 .modal-actions {
   display: grid;
