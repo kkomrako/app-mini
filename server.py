@@ -9,6 +9,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -57,6 +58,10 @@ SUPABASE_KEY = (
     or ''
 ).strip()
 TELEGRAM_BOT_TOKEN = (os.environ.get('TELEGRAM_BOT_TOKEN') or '').strip()
+# Гостевые сохранения без initData: разрешаем только локально (loopback + Host = localhost/127.0.0.1).
+ALLOW_GUEST_SAVE = (os.environ.get('ALLOW_GUEST_SAVE') or '').strip().lower() in (
+    '1', 'true', 'yes', 'on', 'да'
+)
 HOST = (os.environ.get('HOST') or '127.0.0.1').strip()
 try:
     PORT = int(os.environ.get('PORT') or '8123')
@@ -288,22 +293,8 @@ def verify_telegram_init_data(init_data, bot_token):
     return user
 
 
-def resolve_player_id(payload):
-    """
-    Если задан TELEGRAM_BOT_TOKEN — берём id только из проверенного initData.
-    Без токена (режим разработки) доверяем telegram_id из браузера.
-    """
-    if TELEGRAM_BOT_TOKEN:
-        user = verify_telegram_init_data(
-            str(payload.get('initData') or ''), TELEGRAM_BOT_TOKEN
-        )
-        if not user:
-            raise ApiError(
-                401,
-                'Не удалось проверить данные Telegram. Переоткрой Mini App и попробуй снова.',
-            )
-        return user['id']
-
+def parse_client_telegram_id(payload):
+    """Достаёт telegram_id (или гостевой id) из тела запроса."""
     raw_id = payload.get('telegram_id')
     if isinstance(raw_id, bool):
         raise ApiError(400, 'Не указан идентификатор игрока.')
@@ -314,6 +305,33 @@ def resolve_player_id(payload):
     if telegram_id <= 0 or telegram_id > 9_000_000_000_000_000:
         raise ApiError(400, 'Не указан идентификатор игрока.')
     return telegram_id
+
+
+def resolve_player_id(payload, allow_guest_local=False):
+    """
+    Если задан TELEGRAM_BOT_TOKEN — берём id только из проверенного initData.
+    Исключение для локальной разработки: без initData и с allow_guest_local
+    (только запросы с localhost/127.0.0.1) принимаем гостевой id из браузера.
+    Без токена (режим разработки) доверяем telegram_id из браузера всегда.
+    """
+    if TELEGRAM_BOT_TOKEN:
+        init_data = str(payload.get('initData') or '')
+        if init_data:
+            user = verify_telegram_init_data(init_data, TELEGRAM_BOT_TOKEN)
+            if not user:
+                raise ApiError(
+                    401,
+                    'Не удалось проверить данные Telegram. Открой игру как Telegram Mini App и попробуй снова.',
+                )
+            return user['id']
+        if allow_guest_local:
+            return parse_client_telegram_id(payload)
+        raise ApiError(
+            401,
+            'Не удалось проверить данные Telegram. Открой игру как Telegram Mini App и попробуй снова.',
+        )
+
+    return parse_client_telegram_id(payload)
 
 
 def parse_int_field(value, minimum, maximum):
@@ -338,6 +356,32 @@ def clean_name(raw):
     return text[:64]
 
 
+def is_loopback_client(address):
+    """Проверяет, что TCP-клиент пришёл с петлевого адреса (127.0.0.1 / ::1)."""
+    try:
+        ip = ipaddress.ip_address(str(address or '').strip())
+    except ValueError:
+        return False
+    mapped = getattr(ip, 'ipv4_mapped', None)
+    if mapped is not None:
+        ip = mapped
+    return ip.is_loopback
+
+
+def is_loopback_host(host_header):
+    """Проверяет, что заголовок Host указывает на localhost / 127.0.0.1 / ::1."""
+    if not host_header:
+        return False
+    host = host_header.strip()
+    if any(ch in host for ch in '@/\\') or any(ch.isspace() for ch in host):
+        return False
+    try:
+        hostname = urllib.parse.urlsplit('//' + host).hostname or ''
+    except ValueError:
+        return False
+    return hostname.lower().rstrip('.') in ('127.0.0.1', 'localhost', '::1')
+
+
 # --------------------------------------------------------------------------
 # HTTP-обработчик: статика + API
 # --------------------------------------------------------------------------
@@ -357,6 +401,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_api_error(self, status, message):
         self.send_json(status, {'ok': False, 'error': message})
+
+    def guest_fallback_allowed(self):
+        """
+        Гостевой режим без Telegram initData разрешён только при:
+        ALLOW_GUEST_SAVE=1, петлевом клиенте и Host = localhost/127.0.0.1/::1.
+        Запросы через reverse-proxy (с X-Forwarded-*) и с публичным доменом отклоняются.
+        """
+        if not (ALLOW_GUEST_SAVE and TELEGRAM_BOT_TOKEN):
+            return False
+        client = self.client_address[0] if self.client_address else ''
+        if not is_loopback_client(client):
+            return False
+        if not is_loopback_host(self.headers.get('Host', '')):
+            return False
+        proxy_headers = (
+            'X-Forwarded-For',
+            'X-Forwarded-Host',
+            'X-Forwarded-Proto',
+            'X-Real-IP',
+            'Forwarded',
+        )
+        if any(self.headers.get(header) for header in proxy_headers):
+            return False
+        return True
 
     def serve_static(self, path):
         entry = STATIC_FILES.get(path)
@@ -424,7 +492,9 @@ class Handler(BaseHTTPRequestHandler):
             best_streak = parse_int_field(payload.get('best_streak'), 0, 1_000_000)
             if best_streak > solved:
                 raise ApiError(400, 'Некорректные данные результата.')
-            telegram_id = resolve_player_id(payload)
+            telegram_id = resolve_player_id(
+                payload, allow_guest_local=self.guest_fallback_allowed()
+            )
 
             improved, entry = save_score_to_db(
                 telegram_id, name, score, solved, best_streak
@@ -464,6 +534,8 @@ def main():
 
     if TELEGRAM_BOT_TOKEN:
         print('Проверка Telegram initData: включена.')
+        if ALLOW_GUEST_SAVE:
+            print('Гостевые сохранения: только для localhost/127.0.0.1 (ALLOW_GUEST_SAVE=1).')
     else:
         print(
             'Проверка Telegram initData: ВЫКЛЮЧЕНА (добавь TELEGRAM_BOT_TOKEN в .env для защиты).'
