@@ -750,6 +750,179 @@ body {
 }
 .summary-row:last-child b { color: var(--gold); }
 
+/* --------------------------- START SCREEN ---------------------------- */
+
+.start-panel { text-align: center; }
+
+.start-icon {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  image-rendering: pixelated;
+  background: #111;
+  border: 3px solid var(--line);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 5px 0 rgba(0, 0, 0, 0.35);
+}
+
+.start-kicker {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.start-panel h2 { font-size: 31px; letter-spacing: 1.5px; }
+.start-panel .modal-sub { margin: 9px auto 20px; max-width: 390px; }
+
+.start-actions { display: grid; gap: 9px; }
+.btn-start { width: 100%; padding: 14px 16px; font-size: 18px; }
+
+.start-meta {
+  min-height: 18px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.start-meta b { font-family: var(--font-num); font-size: 10px; color: var(--gold); }
+
+.start-rules {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  text-align: left;
+}
+.start-rules summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  letter-spacing: 0.5px;
+  color: var(--gold);
+  user-select: none;
+}
+.start-rules summary:hover { color: #ffe08f; }
+.start-rules summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.start-rules .rules { margin: 12px 0 0; }
+
+/* --------------------------- LEADERBOARD ----------------------------- */
+
+#leaderboardModal { z-index: 60; }
+
+.leaderboard-wrap { margin: 0 0 16px; }
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.lb-table th {
+  padding: 8px 8px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--muted);
+  border-bottom: 2px solid var(--line);
+}
+
+.lb-table td {
+  padding: 10px 8px;
+  vertical-align: middle;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.lb-table tbody tr:last-child td { border-bottom: none; }
+
+.lb-place { width: 38px; text-align: center !important; padding-left: 2px !important; padding-right: 2px !important; }
+.lb-table td.lb-place .num { font-size: 11px; color: var(--muted); }
+
+.lb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.lb-score { width: 92px; text-align: right !important; padding-right: 4px !important; }
+.lb-table td.lb-score .num { font-size: 11px; color: var(--gold); }
+
+.lb-solved { width: 64px; text-align: right !important; }
+.lb-table td.lb-solved .num { font-size: 10px; color: var(--muted); }
+
+.lb-row.top-1 { background: rgba(255, 210, 74, 0.07); }
+.lb-row.top-1 .lb-place .num { color: #ffd24a; }
+.lb-row.top-2 { background: rgba(207, 214, 221, 0.05); }
+.lb-row.top-2 .lb-place .num { color: #cfd6dd; }
+.lb-row.top-3 { background: rgba(217, 138, 74, 0.06); }
+.lb-row.top-3 .lb-place .num { color: #e09a58; }
+
+.lb-row.is-new td { background: rgba(124, 201, 75, 0.11); }
+.lb-row.is-new td:first-child { box-shadow: inset 3px 0 0 var(--grass); }
+
+.lb-empty { text-align: center; padding: 26px 12px 24px; color: var(--muted); }
+.lb-empty-icon { display: block; margin-bottom: 10px; font-size: 44px; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)); }
+.lb-empty p { margin: 0; font-size: 14px; line-height: 1.4; }
+
+.lb-note { margin: 12px 2px 0; font-size: 12px; line-height: 1.4; color: #858174; }
+
+/* ------------------------- GAME OVER: SAVE --------------------------- */
+
+.save-score {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 2px solid var(--line);
+  border-radius: 2px;
+}
+
+.save-score label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.save-score-row { display: flex; gap: 8px; }
+
+.save-score input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 11px;
+  font-family: inherit;
+  font-size: 15px;
+  color: #fff;
+  background: #141619;
+  border: 2px solid var(--line);
+  border-radius: 2px;
+}
+.save-score input::placeholder { color: #6c6a62; }
+.save-score input:focus {
+  outline: none;
+  border-color: var(--grass-dark);
+  box-shadow: 0 0 0 3px rgba(124, 201, 75, 0.14);
+}
+.save-score input:disabled { opacity: 0.55; }
+
+.save-score .btn { flex: 0 0 auto; padding: 9px 12px; font-size: 13px; }
+
+.save-score-msg { min-height: 18px; margin: 8px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.save-score-msg.good { color: var(--good); }
+.save-score-msg.info { color: var(--gold); }
+
+.modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.modal-actions .btn { padding: 12px 10px; font-size: 14px; }
+
 /* ---------------------------- CONFETTI ------------------------------- */
 
 .confetti {
@@ -776,8 +949,8 @@ body {
   #brandIcon { width: 38px; height: 38px; }
 
   .hud-stats { width: 100%; }
-  .stat { flex: 1 1 0; min-width: 0; padding: 4px 6px 5px; }
-  .stat-value { font-size: 16px; }
+  .stat { flex: 1 1 0; min-width: 0; padding: 4px 5px 5px; }
+  .stat-value { font-size: 11px; }
   .stat-hearts { flex: 1.4 1 0; }
   .icon-btn { flex: 0 0 auto; width: 40px; min-height: 40px; }
 
@@ -795,6 +968,10 @@ body {
   .hints { min-height: 0; }
   .hint { font-size: 14px; padding: 8px 10px; }
   .reveal-name { font-size: 21px; }
+
+  .start-panel h2 { font-size: 26px; }
+  .btn-start { font-size: 16px; }
+  .lb-table td { padding: 9px 6px; }
 }
 
 @media (max-width: 430px) {
@@ -803,6 +980,16 @@ body {
   .controls .btn { flex: 1 1 100%; }
   .modal-panel { padding: 20px 16px; }
   .modal-panel h2 { font-size: 22px; }
+
+  .modal-actions { grid-template-columns: 1fr; }
+  .save-score-row { flex-direction: column; }
+  .save-score .btn { width: 100%; }
+
+  .lb-table .lb-solved { display: none; }
+  .lb-score { width: 78px; }
+
+  .start-panel h2 { font-size: 23px; }
+  .start-icon { width: 56px; height: 56px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

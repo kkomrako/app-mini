@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -104,19 +104,28 @@
   </footer>
 </main>
 
-<!-- Стартовое окно -->
+<!-- Стартовый экран -->
 <div class="modal" id="introModal" role="dialog" aria-modal="true" aria-labelledby="introTitle">
-  <div class="modal-panel">
-    <h2 id="introTitle">Угадай блок по подсказкам</h2>
-    <p class="modal-sub">Пиксельная викторина в стиле Minecraft</p>
-    <ul class="rules">
-      <li><b>💡 Подсказки</b> — читай их и вводи название блока по-русски или по-английски.</li>
-      <li><b>💎 Редкость</b> — чем реже блок, тем больше очков: от <span class="num">100</span> за обычный до <span class="num">800</span> за легендарный.</li>
-      <li><b>📉 Цена</b> — каждая дополнительная подсказка снижает награду на <span class="num">35%</span>.</li>
-      <li><b>❤️ Жизни</b> — их три. Ошибка или пропуск стоит одно сердце.</li>
-      <li><b>🔥 Серия</b> — верные ответы подряд повышают множитель очков.</li>
-    </ul>
-    <button class="btn btn-primary btn-wide" id="startBtn" type="button">Играть</button>
+  <div class="modal-panel start-panel">
+    <canvas id="startIcon" class="start-icon" width="16" height="16" aria-hidden="true"></canvas>
+    <p class="start-kicker">2D викторина в стиле Minecraft</p>
+    <h2 id="introTitle">БЛОК-УГАДАЙ</h2>
+    <p class="modal-sub">Угадай блок по подсказкам. Чем реже блок — тем больше очков.</p>
+    <div class="start-actions">
+      <button class="btn btn-primary btn-start" id="startBtn" type="button">Играть</button>
+      <button class="btn btn-ghost btn-start" id="introLeaderboardBtn" type="button">🏆 Таблица лидеров</button>
+    </div>
+    <p class="start-meta" id="startMeta"></p>
+    <details class="start-rules" id="rulesDetails">
+      <summary>Как играть</summary>
+      <ul class="rules">
+        <li><b>💡 Подсказки</b> — читай их и вводи название блока по-русски или по-английски.</li>
+        <li><b>💎 Редкость</b> — чем реже блок, тем больше очков: от <span class="num">100</span> за обычный до <span class="num">800</span> за легендарный.</li>
+        <li><b>📉 Цена</b> — каждая дополнительная подсказка снижает награду на <span class="num">35%</span>.</li>
+        <li><b>❤️ Жизни</b> — их три. Ошибка или пропуск стоит одно сердце.</li>
+        <li><b>🔥 Серия</b> — верные ответы подряд повышают множитель очков.</li>
+      </ul>
+    </details>
   </div>
 </div>
 
@@ -131,11 +140,33 @@
       <div class="summary-row"><span>Лучшая серия</span><b id="finalStreak">0</b></div>
       <div class="summary-row"><span>Рекорд</span><b id="finalBest">0</b></div>
     </div>
-    <button class="btn btn-primary btn-wide" id="restartBtn" type="button">Играть снова</button>
+    <form class="save-score" id="saveScoreForm" autocomplete="off">
+      <label for="playerName">Имя для таблицы лидеров</label>
+      <div class="save-score-row">
+        <input id="playerName" type="text" maxlength="20" placeholder="Игрок"
+               autocomplete="nickname" spellcheck="false">
+        <button class="btn btn-primary" id="saveScoreBtn" type="submit">Сохранить</button>
+      </div>
+      <p class="save-score-msg" id="saveScoreMsg" role="status"></p>
+    </form>
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="restartBtn" type="button">Играть снова</button>
+      <button class="btn btn-ghost" id="overLeaderboardBtn" type="button">🏆 Таблица лидеров</button>
+    </div>
+  </div>
+</div>
+
+<!-- Таблица лидеров -->
+<div class="modal hidden" id="leaderboardModal" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+  <div class="modal-panel">
+    <h2 id="lbTitle">🏆 Таблица лидеров</h2>
+    <p class="modal-sub">Лучший результат каждого имени на этом устройстве</p>
+    <div class="leaderboard-wrap" id="leaderboardBody"></div>
+    <button class="btn btn-primary btn-wide" id="closeLeaderboardBtn" type="button">Назад</button>
   </div>
 </div>
 
 <script src="blocks.js?v=8"></script>
-<script src="game.js?v=8"></script>
+<script src="game.js?v=11"></script>
 </body>
 </html>

@@ -61,6 +61,20 @@
     return Number(n).toLocaleString('ru-RU');
   }
 
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function cleanName(raw) {
+    return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 20);
+  }
+
+  function nameKey(name) {
+    return cleanName(name).toLocaleLowerCase('ru-RU');
+  }
+
   function normalize(str) {
     return String(str)
       .toLowerCase()
@@ -829,11 +843,20 @@
     collection: new Set(),
     used: new Set(),
     round: null,
-    muted: false
+    muted: false,
+    scores: [],
+    playerName: '',
+    scoreSaved: false,
+    lastSavedKey: null,
+    leaderboardReturnFocus: null
   };
 
   const MAX_HEARTS = 3;
   const HINT_PENALTY = 0.35;
+  const SCORES_KEY = 'blockguess.scores.v1';
+  const PLAYER_KEY = 'blockguess.playerName';
+  const MAX_STORED_SCORES = 20;
+  const MAX_SHOWN_SCORES = 10;
   const el = {};
 
   let displayScore = 0;
@@ -870,15 +893,27 @@
     el.nextBtn = $('#nextBtn');
     el.collection = $('#collection');
     el.collectionCount = $('#collectionCount');
+    el.startIcon = $('#startIcon');
+    el.startMeta = $('#startMeta');
+    el.rulesDetails = $('#rulesDetails');
     el.introModal = $('#introModal');
     el.startBtn = $('#startBtn');
+    el.introLeaderboardBtn = $('#introLeaderboardBtn');
     el.gameOverModal = $('#gameOverModal');
     el.overRank = $('#overRank');
     el.finalScore = $('#finalScore');
     el.finalSolved = $('#finalSolved');
     el.finalStreak = $('#finalStreak');
     el.finalBest = $('#finalBest');
+    el.saveScoreForm = $('#saveScoreForm');
+    el.playerName = $('#playerName');
+    el.saveScoreBtn = $('#saveScoreBtn');
+    el.saveScoreMsg = $('#saveScoreMsg');
     el.restartBtn = $('#restartBtn');
+    el.overLeaderboardBtn = $('#overLeaderboardBtn');
+    el.leaderboardModal = $('#leaderboardModal');
+    el.leaderboardBody = $('#leaderboardBody');
+    el.closeLeaderboardBtn = $('#closeLeaderboardBtn');
   }
 
   /* =======================================================================
@@ -1692,15 +1727,283 @@
     return 'Легенда Minecraft';
   }
 
+  /* =======================================================================
+     ТАБЛИЦА ЛИДЕРОВ (пока локально, в localStorage)
+     ======================================================================= */
+
+  function loadScores() {
+    let raw;
+    try {
+      raw = JSON.parse(loadLS(SCORES_KEY, '[]'));
+    } catch (e) {
+      return [];
+    }
+    if (!Array.isArray(raw)) return [];
+
+    const toInt = function (value) {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    };
+    const toDate = function (value) {
+      const n = Number(value);
+      return Number.isFinite(n) && n > 0 ? n : Date.now();
+    };
+
+    const byKey = new Map();
+    raw.forEach(function (item) {
+      if (!item || typeof item.name !== 'string') return;
+      const name = cleanName(item.name);
+      if (!name) return;
+      const entry = {
+        name: name,
+        key: nameKey(name),
+        score: toInt(item.score),
+        solved: toInt(item.solved),
+        streak: toInt(item.streak),
+        date: toDate(item.date)
+      };
+      const prev = byKey.get(entry.key);
+      if (
+        !prev ||
+        entry.score > prev.score ||
+        (entry.score === prev.score && entry.date < prev.date)
+      ) {
+        byKey.set(entry.key, entry);
+      }
+    });
+
+    const list = Array.from(byKey.values());
+    list.sort(function (a, b) {
+      return b.score - a.score || a.date - b.date;
+    });
+    return list.slice(0, MAX_STORED_SCORES);
+  }
+
+  function persistScores() {
+    saveLS(
+      SCORES_KEY,
+      JSON.stringify(
+        state.scores.map(function (e) {
+          return {
+            name: e.name,
+            score: e.score,
+            solved: e.solved,
+            streak: e.streak,
+            date: e.date
+          };
+        })
+      )
+    );
+  }
+
+  function saveScore(name, score, solved, streak) {
+    const clean = cleanName(name) || 'Игрок';
+    const key = nameKey(clean);
+    let entry = state.scores.find(function (e) {
+      return e.key === key;
+    });
+    let improved = false;
+
+    if (entry) {
+      if (score > entry.score) {
+        entry.name = clean;
+        entry.score = score;
+        entry.solved = solved;
+        entry.streak = streak;
+        entry.date = Date.now();
+        improved = true;
+      }
+    } else {
+      entry = {
+        name: clean,
+        key: key,
+        score: score,
+        solved: solved,
+        streak: streak,
+        date: Date.now()
+      };
+      state.scores.push(entry);
+      improved = true;
+    }
+
+    state.scores.sort(function (a, b) {
+      return b.score - a.score || a.date - b.date;
+    });
+    state.scores = state.scores.slice(0, MAX_STORED_SCORES);
+    persistScores();
+
+    return {
+      entry: entry,
+      key: key,
+      improved: improved,
+      inTable: state.scores.some(function (e) {
+        return e.key === key;
+      })
+    };
+  }
+
+  function renderStartMeta() {
+    if (!el.startMeta) return;
+    if (!state.scores.length) {
+      el.startMeta.textContent = 'Рейтинг пока пуст — стань первым.';
+      return;
+    }
+    const top = state.scores[0];
+    el.startMeta.innerHTML =
+      'Топ рейтинга: <b>' + fmt(top.score) + '</b> · ' + escapeHtml(top.name);
+  }
+
+  function renderLeaderboard() {
+    if (!el.leaderboardBody) return;
+    const list = state.scores.slice(0, MAX_SHOWN_SCORES);
+
+    if (!list.length) {
+      el.leaderboardBody.innerHTML =
+        '<div class="lb-empty"><span class="lb-empty-icon">🏆</span>' +
+        '<p>Пока пусто. Сыграй первым и попади в таблицу!</p></div>';
+      return;
+    }
+
+    const rows = list
+      .map(function (entry, index) {
+        const place = index + 1;
+        const classes = ['lb-row'];
+        if (place <= 3) classes.push('top-' + place);
+        if (state.lastSavedKey && entry.key === state.lastSavedKey) {
+          classes.push('is-new');
+        }
+        return (
+          '<tr class="' + classes.join(' ') + '">' +
+          '<td class="lb-place"><span class="num">' + place + '</span></td>' +
+          '<td class="lb-name" title="' + escapeHtml(entry.name) + '">' +
+          escapeHtml(entry.name) +
+          '</td>' +
+          '<td class="lb-score"><span class="num">' + fmt(entry.score) + '</span></td>' +
+          '<td class="lb-solved"><span class="num">' + fmt(entry.solved) + '</span></td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    el.leaderboardBody.innerHTML =
+      '<table class="lb-table" aria-label="Таблица лидеров">' +
+      '<thead><tr>' +
+      '<th class="lb-place">#</th>' +
+      '<th>Игрок</th>' +
+      '<th class="lb-score">Очки</th>' +
+      '<th class="lb-solved">Блоки</th>' +
+      '</tr></thead>' +
+      '<tbody>' +
+      rows +
+      '</tbody>' +
+      '</table>' +
+      '<p class="lb-note">Лучший результат каждого имени. Таблица хранится на этом устройстве.</p>';
+  }
+
+  function openLeaderboard(opener) {
+    renderLeaderboard();
+    state.leaderboardReturnFocus = opener || document.activeElement;
+    el.leaderboardModal.classList.remove('hidden');
+    setTimeout(function () {
+      if (!el.leaderboardModal.classList.contains('hidden')) {
+        el.closeLeaderboardBtn.focus();
+      }
+    }, 40);
+  }
+
+  function closeLeaderboard() {
+    el.leaderboardModal.classList.add('hidden');
+    const target = state.leaderboardReturnFocus;
+    state.leaderboardReturnFocus = null;
+    if (target && target !== document.body && target.offsetParent !== null) {
+      target.focus();
+    } else {
+      el.startBtn.focus();
+    }
+  }
+
+  function onSaveScore(event) {
+    event.preventDefault();
+    if (state.scoreSaved || state.score <= 0) return;
+
+    const name = cleanName(el.playerName.value) || 'Игрок';
+    const result = saveScore(name, state.score, state.solved, state.bestStreak);
+
+    state.scoreSaved = true;
+    state.playerName = name;
+    state.lastSavedKey = result.key;
+    saveLS(PLAYER_KEY, name);
+
+    el.playerName.value = name;
+    el.playerName.disabled = true;
+    el.saveScoreBtn.disabled = true;
+
+    const rank =
+      state.scores.findIndex(function (e) {
+        return e.key === result.key;
+      }) + 1;
+    let message;
+    let cls = 'info';
+
+    if (!result.inTable) {
+      message = 'Результат не попал в топ-20 — таблица заполнена.';
+    } else if (!result.improved) {
+      message =
+        'В таблице остался твой лучший результат: ' +
+        fmt(result.entry.score) +
+        ' очков' +
+        (rank ? ' (место ' + rank + ').' : '.');
+    } else if (rank > MAX_SHOWN_SCORES) {
+      message = 'Сохранено! В топ-10 пока не попал — место ' + rank + '.';
+      cls = 'good';
+    } else {
+      message = 'Сохранено! Место в таблице: ' + rank + '.';
+      cls = 'good';
+    }
+
+    el.saveScoreBtn.textContent =
+      result.improved && result.inTable ? 'Сохранено' : 'Готово';
+    el.saveScoreMsg.textContent = message;
+    el.saveScoreMsg.className = 'save-score-msg ' + cls;
+
+    renderStartMeta();
+    renderLeaderboard();
+    sfx(result.improved ? 'correct' : 'click');
+    el.restartBtn.focus();
+  }
+
   function showGameOver() {
     state.phase = 'over';
+    state.scoreSaved = false;
     el.finalScore.textContent = fmt(state.score);
     el.finalSolved.textContent = fmt(state.solved);
     el.finalStreak.textContent = fmt(state.bestStreak);
     el.finalBest.textContent = fmt(state.best);
     el.overRank.textContent = rankFor(state.score);
+
+    const canSave = state.score > 0;
+    el.saveScoreForm.classList.toggle('hidden', !canSave);
+    el.playerName.value = state.playerName || '';
+    el.playerName.disabled = false;
+    el.saveScoreBtn.disabled = false;
+    el.saveScoreBtn.textContent = 'Сохранить';
+    el.saveScoreMsg.textContent = '';
+    el.saveScoreMsg.className = 'save-score-msg';
+
     el.gameOverModal.classList.remove('hidden');
     sfx('over');
+
+    setTimeout(function () {
+      if (state.phase !== 'over') return;
+      if (!el.leaderboardModal.classList.contains('hidden')) return;
+      const finePointer =
+        !window.matchMedia || window.matchMedia('(pointer: fine)').matches;
+      if (canSave && finePointer) {
+        el.playerName.focus();
+      } else {
+        el.restartBtn.focus();
+      }
+    }, 60);
   }
 
   function restartGame() {
@@ -1713,6 +2016,8 @@
     state.used = new Set();
     state.round = null;
     state.phase = 'playing';
+    state.scoreSaved = false;
+    state.lastSavedKey = null;
     lastBlockId = null;
     setScoreInstant(0);
     renderHud();
@@ -1722,9 +2027,17 @@
     startRound();
   }
 
-  function openIntro() {
+  function openIntro(showRules) {
     el.startBtn.textContent = state.phase === 'intro' ? 'Играть' : 'Продолжить';
     el.introModal.classList.remove('hidden');
+    if (showRules) el.rulesDetails.open = true;
+    renderStartMeta();
+    setTimeout(function () {
+      if (!el.introModal.classList.contains('hidden') &&
+          el.leaderboardModal.classList.contains('hidden')) {
+        el.startBtn.focus();
+      }
+    }, 50);
   }
 
   function closeIntro() {
@@ -1753,10 +2066,13 @@
       return b.id === 'grass_block';
     });
     if (!block) return;
-    const g = el.brandIcon.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, 16, 16);
-    g.drawImage(getTexture(block), 0, 0);
+    [el.brandIcon, el.startIcon].forEach(function (canvas) {
+      if (!canvas) return;
+      const g = canvas.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, 16, 16);
+      g.drawImage(getTexture(block), 0, 0);
+    });
   }
 
   function init() {
@@ -1764,6 +2080,8 @@
 
     state.best = parseInt(loadLS('blockguess.best', '0'), 10) || 0;
     state.muted = loadLS('blockguess.muted', '0') === '1';
+    state.scores = loadScores();
+    state.playerName = cleanName(loadLS(PLAYER_KEY, '')) || '';
 
     setScoreInstant(0);
     renderHud();
@@ -1780,11 +2098,26 @@
       sfx('click');
       closeIntro();
     });
-    el.helpBtn.addEventListener('click', openIntro);
+    el.helpBtn.addEventListener('click', function () {
+      openIntro(true);
+    });
     el.restartBtn.addEventListener('click', function () {
       sfx('click');
       restartGame();
     });
+    el.introLeaderboardBtn.addEventListener('click', function () {
+      sfx('click');
+      openLeaderboard(el.introLeaderboardBtn);
+    });
+    el.overLeaderboardBtn.addEventListener('click', function () {
+      sfx('click');
+      openLeaderboard(el.overLeaderboardBtn);
+    });
+    el.closeLeaderboardBtn.addEventListener('click', function () {
+      sfx('click');
+      closeLeaderboard();
+    });
+    el.saveScoreForm.addEventListener('submit', onSaveScore);
     el.soundBtn.addEventListener('click', function () {
       state.muted = !state.muted;
       saveLS('blockguess.muted', state.muted ? '1' : '0');
@@ -1798,8 +2131,13 @@
     });
 
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && !el.introModal.classList.contains('hidden')) {
-        if (state.phase !== 'intro') closeIntro();
+      if (event.key !== 'Escape') return;
+      if (!el.leaderboardModal.classList.contains('hidden')) {
+        closeLeaderboard();
+        return;
+      }
+      if (!el.introModal.classList.contains('hidden') && state.phase !== 'intro') {
+        closeIntro();
       }
     });
 
